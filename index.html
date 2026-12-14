@@ -650,19 +650,15 @@ body{
 ::-webkit-scrollbar-thumb:hover{background:#3a3a4c}
 
 /* ===== MODO VISUALIZAÇÃO (bloqueia edição) ===== */
-/* Esconde COMPLETAMENTE o painel lateral inteiro (forms, botões, prints, etc.) */
 body.view-only .panel-edit{
   display:none !important;
 }
-/* Quando o painel lateral some, a lista ocupa a tela toda */
 body.view-only .layout{
   grid-template-columns:1fr !important;
 }
-/* Esconde botões de ação nos cards (alterar status, remover, adicionar agora) */
 body.view-only .player .actions{
   display:none !important;
 }
-/* Garante que forms e edit-only fiquem ocultos também */
 body.view-only .edit-only{
   display:none !important;
 }
@@ -688,7 +684,7 @@ body.view-only .edit-only{
 }
 </style>
 </head>
-<body>
+<body class="view-only">
 <div class="top-beam"></div>
 <div class="wrap">
 <header class="top">
@@ -806,7 +802,7 @@ const NOW_CACHE_KEY='anota_a_placa_now_cache_v2';
 const SEED_KEY='anota_a_placa_seeded_v3';
 
 /* ===== AUTENTICAÇÃO ===== */
-const EDIT_PASSWORD = 'plc2024';         // 🔑 TROQUE ESSA SENHA
+const EDIT_PASSWORD = 'plcatop1admin';
 const AUTH_KEY = 'anota_placa_auth_v1';
 
 const DEFAULT_PLAYERS=[
@@ -846,7 +842,6 @@ let activeTab='lista';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-/* ===== FUNÇÕES DE AUTENTICAÇÃO ===== */
 function isAuthenticated(){
  return sessionStorage.getItem(AUTH_KEY)==='1';
 }
@@ -1505,9 +1500,25 @@ $('printDc').addEventListener('click',async()=>{
  },'image/png');
 });
 
-$('export').onclick=()=>{let rows=[['Nome','ID','Participação','Observação'],...players.map(p=>[p.name,p.gameId||'',p.status==='help'?'Ajudando':'Não ajudando',p.note||''])];let csv='﻿'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('
-');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='anota-a-placa-jogadores.csv';a.click();URL.revokeObjectURL(a.href)};
-$('backup').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({players,helpingNow},null,2)],{type:'application/json'}));a.download='backup-anota-a-placa.json';a.click();URL.revokeObjectURL(a.href)};
+$('export').onclick=()=>{
+ const NL=String.fromCharCode(10);
+ let rows=[['Nome','ID','Participação','Observação'],...players.map(p=>[p.name,p.gameId||'',p.status==='help'?'Ajudando':'Não ajudando',p.note||''])];
+ let csv='﻿'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join(NL);
+ let a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+ a.download='anota-a-placa-jogadores.csv';
+ a.click();
+ URL.revokeObjectURL(a.href);
+};
+
+$('backup').onclick=()=>{
+ let a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({players,helpingNow},null,2)],{type:'application/json'}));
+ a.download='backup-anota-a-placa.json';
+ a.click();
+ URL.revokeObjectURL(a.href);
+};
+
 $('restore').onchange=async e=>{
  if(!requireAuth()){e.target.value='';return;}
  let file=e.target.files[0];if(!file)return;
