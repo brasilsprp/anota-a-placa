@@ -403,6 +403,7 @@ body{
   box-shadow:0 0 0 3px rgba(255,42,56,0.16);
 }
 .field textarea{resize:vertical;min-height:68px}
+.field input[type="file"]{padding:9px;cursor:pointer}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 
 .btn{
@@ -559,6 +560,12 @@ body{
   color:#5ef2a8;
   box-shadow:0 0 14px rgba(39,196,119,0.18);
 }
+.pill.prize{
+  background:rgba(66,48,12,0.9);
+  border:1px solid rgba(245,184,65,0.42);
+  color:#f5b841;
+  box-shadow:0 0 14px rgba(245,184,65,0.16);
+}
 
 .actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .mini{
@@ -663,6 +670,27 @@ body.view-only .edit-only{
   display:none !important;
 }
 
+/* ===== IMAGEM DO PRÊMIO ===== */
+.prize-img{
+  margin-top:16px;
+  max-width:100%;
+  border-radius:12px;
+  border:1px solid rgba(255,255,255,0.12);
+  display:block;
+}
+.prize-preview img{
+  max-width:100%;
+  border-radius:10px;
+  border:1px solid rgba(255,255,255,0.12);
+  display:block;
+}
+.prize-note{
+  margin:12px 0 0;
+  color:#b6b8c4;
+  font-size:12.5px;
+  line-height:1.6;
+}
+
 @media(max-width:880px){
   .layout{grid-template-columns:1fr}
   .stats{grid-template-columns:1fr}
@@ -728,6 +756,7 @@ body.view-only .edit-only{
 <div class="tabs" role="tablist">
  <button class="tab-btn active" id="tabLista" type="button" onclick="window.__setTab('lista')">📋 LISTA DO TIME <span class="tab-count" id="tabCountLista">0</span></button>
  <button class="tab-btn" id="tabAgora" type="button" onclick="window.__setTab('agora')">⚡ AJUDANDO AGORA <span class="tab-count" id="tabCountAgora">0</span></button>
+ <button class="tab-btn" id="tabSorteio" type="button" onclick="window.__setTab('sorteio')">🏆 ÚLTIMO SORTEIO</button>
 </div>
 
 <main class="layout tab-enter" id="viewLista">
@@ -791,14 +820,48 @@ body.view-only .edit-only{
  </section>
 </main>
 
+<main class="layout is-hidden" id="viewSorteio">
+ <section class="panel panel-edit">
+  <h3>🏆 REGISTRAR SORTEIO</h3>
+  <form id="sorteioForm" class="edit-only">
+   <div class="two">
+    <div class="field"><label for="winnerName">Nome do Ganhador</label><input id="winnerName" maxlength="35" placeholder="Ex.: Nennko" required></div>
+    <div class="field"><label for="winnerId">ID (opcional)</label><input id="winnerId" maxlength="15" placeholder="Ex.: 290819"></div>
+   </div>
+   <div class="field"><label for="prize">O que foi ganho</label><input id="prize" maxlength="80" placeholder="Ex.: Skin lendária, 500 moedas..." required></div>
+   <div class="field"><label for="prizeNote">Observação (opcional)</label><textarea id="prizeNote" maxlength="180" placeholder="Ex.: sorteado no evento de dominação..."></textarea></div>
+   <div class="field">
+    <label for="prizeImage">Imagem do prêmio (opcional)</label>
+    <input id="prizeImage" type="file" accept="image/*">
+    <div id="prizePreview" class="prize-preview" style="margin-top:10px"></div>
+   </div>
+   <button class="btn full" type="submit">SALVAR SORTEIO</button>
+  </form>
+  <div class="edit-only" style="border-top:1px solid rgba(255,255,255,0.08);margin:18px 0"></div>
+  <button class="btn dc full" id="printSorteioDc" type="button">📸 GERAR PRINT P/ DISCORD</button>
+  <button class="btn danger full edit-only" id="btnClearSorteio" type="button" style="margin-top:9px">🧹 LIMPAR SORTEIO</button>
+ </section>
+
+ <section class="panel">
+  <div class="list-head">
+   <h3>🏆 ÚLTIMO SORTEIO</h3>
+  </div>
+  <div id="sorteioContent" class="players">
+   <div class="empty"><b>Nenhum sorteio registrado</b>Registre o ganhador, o prêmio e a imagem ao lado.</div>
+  </div>
+ </section>
+</main>
+
 <div class="footer">ANOTA A PLACA • ORGANIZAÇÃO E COMPROMETIMENTO</div>
 </div>
 <div id="toast" class="toast"></div>
 <script>
 const DB_URL='https://painel-anota-placa-default-rtdb.firebaseio.com/players.json';
 const NOW_DB_URL='https://painel-anota-placa-default-rtdb.firebaseio.com/helpingNow.json';
+const SORTEIO_DB_URL='https://painel-anota-placa-default-rtdb.firebaseio.com/lastSorteio.json';
 const CACHE_KEY='anota_a_placa_cache_v5';
 const NOW_CACHE_KEY='anota_a_placa_now_cache_v2';
+const SORTEIO_CACHE_KEY='anota_a_placa_sorteio_cache_v1';
 const SEED_KEY='anota_a_placa_seeded_v3';
 
 /* ===== AUTENTICAÇÃO ===== */
@@ -837,6 +900,8 @@ const DEFAULT_PLAYERS=[
 
 let players=[...DEFAULT_PLAYERS];
 let helpingNow=[];
+let sorteioData=null;
+let prizeImageData='';
 let isInitialized=false;
 let activeTab='lista';
 const $=id=>document.getElementById(id);
@@ -861,6 +926,8 @@ function updateAuthUI(){
  }
  render();
  renderNow();
+ renderSorteio();
+ populateSorteioForm();
 }
 
 function requestAuth(){
@@ -913,6 +980,18 @@ function normalizeNowList(data){
  }));
 }
 
+function normalizeSorteio(data){
+ if(!data||!data.winnerName)return null;
+ return {
+  winnerName:String(data.winnerName||''),
+  winnerId:String(data.winnerId||''),
+  prize:String(data.prize||''),
+  prizeNote:String(data.prizeNote||''),
+  prizeImage:String(data.prizeImage||''),
+  date:String(data.date||new Date().toISOString())
+ };
+}
+
 function setSyncStatus(online,text){
  const badge=document.querySelector('.live');
  if(!badge)return;
@@ -960,8 +1039,79 @@ async function saveNow(){
  }
 }
 
+async function saveSorteio(){
+ localStorage.setItem(SORTEIO_CACHE_KEY,JSON.stringify(sorteioData));
+ setSyncStatus(true,'SALVANDO...');
+ try{
+  const res=await fetch(SORTEIO_DB_URL,{
+   method:'PUT',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify(sorteioData)
+  });
+  if(!res.ok)throw new Error('HTTP '+res.status);
+  setSyncStatus(true,'ONLINE • SINCRONIZADO');
+ }catch(e){
+  setSyncStatus(false,'OFFLINE (SALVO LOCAL)');
+  showToast('⚠️ Sem conexão ao salvar sorteio.');
+ }
+}
+
+function loadImage(src){
+ return new Promise(resolve=>{
+  const img=new Image();
+  img.onload=()=>resolve(img);
+  img.onerror=()=>resolve(null);
+  img.src=src;
+ });
+}
+
+function compressImage(file,maxSize=900,quality=0.8){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=e=>{
+   const img=new Image();
+   img.onload=()=>{
+    let w=img.width,h=img.height;
+    if(w>maxSize||h>maxSize){
+     const scale=Math.min(maxSize/w,maxSize/h);
+     w=Math.round(w*scale);
+     h=Math.round(h*scale);
+    }
+    const canvas=document.createElement('canvas');
+    canvas.width=w;canvas.height=h;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(img,0,0,w,h);
+    resolve(canvas.toDataURL('image/jpeg',quality));
+   };
+   img.onerror=reject;
+   img.src=e.target.result;
+  };
+  reader.onerror=reject;
+  reader.readAsDataURL(file);
+ });
+}
+
+async function loadSorteio(){
+ try{
+  const res=await fetch(SORTEIO_DB_URL);
+  if(res.ok){
+   const data=await res.json();
+   sorteioData=normalizeSorteio(data);
+   localStorage.setItem(SORTEIO_CACHE_KEY,JSON.stringify(sorteioData));
+  }
+ }catch(e){
+  try{
+   const cached=JSON.parse(localStorage.getItem(SORTEIO_CACHE_KEY)||'null');
+   sorteioData=normalizeSorteio(cached);
+  }catch(_){sorteioData=null;}
+ }
+ renderSorteio();
+ populateSorteioForm();
+}
+
 async function initSync(){
  setSyncStatus(false,'CONECTANDO...');
+ await loadSorteio();
  try{
   const [res,nowRes]=await Promise.all([fetch(DB_URL),fetch(NOW_DB_URL)]);
   if(!res.ok)throw new Error('HTTP '+res.status);
@@ -1005,9 +1155,10 @@ function startRealtimeStream(){
  if(typeof EventSource==='undefined'){
   setInterval(async()=>{
    try{
-    const [r1,r2]=await Promise.all([fetch(DB_URL),fetch(NOW_DB_URL)]);
+    const [r1,r2,r3]=await Promise.all([fetch(DB_URL),fetch(NOW_DB_URL),fetch(SORTEIO_DB_URL)]);
     if(r1.ok){const d1=normalizeList(await r1.json());if(d1.length||localStorage.getItem(SEED_KEY)){players=d1;render();}}
     if(r2.ok){helpingNow=normalizeNowList(await r2.json());renderNow();}
+    if(r3.ok){sorteioData=normalizeSorteio(await r3.json());renderSorteio();}
    }catch(_){}
   },4000);
   return;
@@ -1057,6 +1208,23 @@ function startRealtimeStream(){
  esNow.addEventListener('patch',()=>{
   fetch(NOW_DB_URL).then(r=>r.json()).then(d=>{helpingNow=normalizeNowList(d);render();renderNow();});
  });
+
+ const esSorteio=new EventSource(SORTEIO_DB_URL);
+ esSorteio.addEventListener('put',e=>{
+  try{
+   const msg=JSON.parse(e.data);
+   if(msg.path==='/'){
+    sorteioData=normalizeSorteio(msg.data);
+    localStorage.setItem(SORTEIO_CACHE_KEY,JSON.stringify(sorteioData));
+    renderSorteio();
+   }else{
+    fetch(SORTEIO_DB_URL).then(r=>r.json()).then(d=>{sorteioData=normalizeSorteio(d);renderSorteio();});
+   }
+  }catch(_){}
+ });
+ esSorteio.addEventListener('patch',()=>{
+  fetch(SORTEIO_DB_URL).then(r=>r.json()).then(d=>{sorteioData=normalizeSorteio(d);renderSorteio();});
+ });
 }
 
 let toastTimer;
@@ -1075,28 +1243,25 @@ function triggerTabAnimation(el){
 function setTab(tab){
  try{
   activeTab=tab;
-  const vLista=$('viewLista');
-  const vAgora=$('viewAgora');
-  const bLista=$('tabLista');
-  const bAgora=$('tabAgora');
+  const views={lista:$('viewLista'),agora:$('viewAgora'),sorteio:$('viewSorteio')};
+  const btns={lista:$('tabLista'),agora:$('tabAgora'),sorteio:$('tabSorteio')};
 
-  if(tab==='lista'){
-   if(vAgora)vAgora.classList.add('is-hidden');
-   if(vLista){
-    vLista.classList.remove('is-hidden');
-    triggerTabAnimation(vLista);
+  Object.keys(views).forEach(k=>{
+   if(!views[k])return;
+   if(k===tab){
+    views[k].classList.remove('is-hidden');
+    triggerTabAnimation(views[k]);
+   }else{
+    views[k].classList.add('is-hidden');
    }
-  }else{
-   if(vLista)vLista.classList.add('is-hidden');
-   if(vAgora){
-    vAgora.classList.remove('is-hidden');
-    triggerTabAnimation(vAgora);
-   }
-   try{renderNow();}catch(err){console.error('Erro ao renderizar Ajudando Agora:',err);}
-  }
+  });
+  Object.keys(btns).forEach(k=>{
+   if(btns[k])btns[k].classList.toggle('active',k===tab);
+  });
 
-  if(bLista)bLista.classList.toggle('active',tab==='lista');
-  if(bAgora)bAgora.classList.toggle('active',tab==='agora');
+  if(tab==='agora'){try{renderNow();}catch(err){console.error('Erro ao renderizar Ajudando Agora:',err);}}
+  if(tab==='sorteio'){try{renderSorteio();populateSorteioForm();}catch(err){console.error('Erro ao renderizar Sorteio:',err);}}
+
   console.log('✅ Aba ativa:',tab);
  }catch(err){
   console.error('❌ Erro em setTab:',err);
@@ -1105,14 +1270,15 @@ function setTab(tab){
 window.__setTab=setTab;
 
 document.addEventListener('click',e=>{
- const btn=e.target.closest('#tabLista, #tabAgora');
+ const btn=e.target.closest('#tabLista, #tabAgora, #tabSorteio');
  if(!btn)return;
  e.preventDefault();
- setTab(btn.id==='tabAgora'?'agora':'lista');
+ const map={tabLista:'lista',tabAgora:'agora',tabSorteio:'sorteio'};
+ setTab(map[btn.id]);
 });
 
 function isAlreadyInNow(p){
- return helpingNow.some(n=>n.name.toLowerCase()===p.name.toLowerCase()||(p.gameId && String(n.gameId)===String(p.gameId)));
+ return helpingNow.some(n=>n.name.toLowerCase()===p.name.toLowerCase()||(p.gameId&&String(n.gameId)===String(p.gameId)));
 }
 
 async function addPlayerToNow(item){
@@ -1158,11 +1324,13 @@ function renderNow(){
  $('nowTotalCount').textContent=helpingNow.length;
 
  const pick=$('nowPick');
- const sortedMain=[...players].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
- pick.innerHTML='<option value="">Selecione um jogador da lista...</option>'+sortedMain.map(p=>{
-  const added=isAlreadyInNow(p);
-  return `<option value="${esc(p.id)}" ${added?'disabled':''}>${esc(p.name)}${p.gameId?' (ID: '+esc(p.gameId)+')':''}${added?' — já está na lista':''}</option>`;
- }).join('');
+ if(pick){
+  const sortedMain=[...players].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+  pick.innerHTML='<option value="">Selecione um jogador da lista...</option>'+sortedMain.map(p=>{
+   const added=isAlreadyInNow(p);
+   return `<option value="${esc(p.id)}" ${added?'disabled':''}>${esc(p.name)}${p.gameId?' (ID: '+esc(p.gameId)+')':''}${added?' — já está na lista':''}</option>`;
+  }).join('');
+ }
 
  const q=($('searchNow').value||'').trim().toLowerCase();
  const list=q?helpingNow.filter(p=>p.name.toLowerCase().includes(q)||String(p.gameId||'').toLowerCase().includes(q)):helpingNow;
@@ -1174,6 +1342,51 @@ function renderNow(){
   </div>
   <div class="actions"><button class="mini del" data-now-del="${esc(p.id)}">REMOVER</button></div>
  </article>`).join(''):`<div class="empty"><b>${helpingNow.length?'Nenhum jogador encontrado na busca':'Nenhum jogador em Ajudando Agora'}</b>${helpingNow.length?'Limpe o campo de busca para ver todos.':'Adicione ao lado quem está ajudando agora para gerar o print.'}</div>`;
+}
+
+function renderSorteio(){
+ const el=$('sorteioContent');
+ if(!el)return;
+ if(sorteioData&&sorteioData.winnerName){
+  const dateStr=sorteioData.date?new Date(sorteioData.date).toLocaleString('pt-BR'):'';
+  const img=sorteioData.prizeImage
+   ? `<img src="${sorteioData.prizeImage}" alt="Prêmio" class="prize-img">`
+   : '';
+  el.innerHTML=`
+   <article class="player" style="grid-template-columns:1fr">
+    <div>
+     <div class="pname">🏆 ${esc(sorteioData.winnerName)}${sorteioData.winnerId?`<span class="pid">ID: ${esc(sorteioData.winnerId)}</span>`:''}</div>
+     <div class="meta">
+      <span class="pill prize">🎁 ${esc(sorteioData.prize)}</span>
+      ${dateStr?`<span>📅 ${esc(dateStr)}</span>`:''}
+     </div>
+     ${sorteioData.prizeNote?`<p class="prize-note">${esc(sorteioData.prizeNote)}</p>`:''}
+     ${img}
+    </div>
+   </article>`;
+ }else{
+  el.innerHTML=`<div class="empty"><b>Nenhum sorteio registrado</b>Registre o ganhador, o prêmio e a imagem ao lado.</div>`;
+ }
+}
+
+function populateSorteioForm(){
+ if(!$('sorteioForm'))return;
+ if(sorteioData&&sorteioData.winnerName){
+  $('winnerName').value=sorteioData.winnerName||'';
+  $('winnerId').value=sorteioData.winnerId||'';
+  $('prize').value=sorteioData.prize||'';
+  $('prizeNote').value=sorteioData.prizeNote||'';
+  prizeImageData=sorteioData.prizeImage||'';
+  if(prizeImageData){
+   $('prizePreview').innerHTML=`<img src="${prizeImageData}">`;
+  }else{
+   $('prizePreview').innerHTML='';
+  }
+ }else{
+  $('sorteioForm').reset();
+  $('prizePreview').innerHTML='';
+  prizeImageData='';
+ }
 }
 
 $('playerForm').addEventListener('submit',async e=>{
@@ -1264,15 +1477,173 @@ $('btnClearNow').addEventListener('click',async()=>{
  showToast('🧹 Lista de Ajudando Agora limpa! Pronta para a próxima.');
 });
 
+/* ===== SORTEIO ===== */
+$('prizeImage').addEventListener('change',async e=>{
+ const file=e.target.files[0];
+ if(!file)return;
+ if(file.size>8*1024*1024){alert('Imagem muito grande (máx 8MB).');e.target.value='';return;}
+ try{
+  prizeImageData=await compressImage(file);
+  $('prizePreview').innerHTML=`<img src="${prizeImageData}">`;
+  showToast('🖼️ Imagem carregada!');
+ }catch(err){
+  alert('Não foi possível processar a imagem.');
+ }
+});
+
+$('sorteioForm').addEventListener('submit',async e=>{
+ e.preventDefault();
+ if(!requireAuth())return;
+ const winnerName=$('winnerName').value.trim();
+ const prize=$('prize').value.trim();
+ if(!winnerName||!prize){alert('Preencha nome do ganhador e o prêmio.');return;}
+ sorteioData={
+  winnerName,
+  winnerId:$('winnerId').value.trim(),
+  prize,
+  prizeNote:$('prizeNote').value.trim(),
+  prizeImage:prizeImageData||'',
+  date:new Date().toISOString()
+ };
+ renderSorteio();
+ await saveSorteio();
+ showToast('🏆 Sorteio registrado!');
+});
+
+$('btnClearSorteio').addEventListener('click',async()=>{
+ if(!requireAuth())return;
+ if(!sorteioData||!sorteioData.winnerName){alert('Não há sorteio para limpar.');return;}
+ if(!confirm('Limpar o sorteio registrado? A imagem também será removida.'))return;
+ sorteioData=null;
+ prizeImageData='';
+ $('sorteioForm').reset();
+ $('prizePreview').innerHTML='';
+ renderSorteio();
+ await saveSorteio();
+ showToast('🧹 Sorteio removido.');
+});
+
+$('printSorteioDc').addEventListener('click',async()=>{
+ if(!sorteioData||!sorteioData.winnerName){alert('Nenhum sorteio registrado para imprimir.');return;}
+ const pad=34,headerH=145,boxW=680;
+ const cardH=140;
+ const noteH=sorteioData.prizeNote?72:0;
+ const imgReserve=sorteioData.prizeImage?396:0;
+ const W=pad*2+boxW;
+ const H=headerH+cardH+noteH+imgReserve+52;
+
+ const dpr=2;
+ const canvas=document.createElement('canvas');
+ canvas.width=W*dpr;canvas.height=H*dpr;
+ const ctx=canvas.getContext('2d');
+ ctx.scale(dpr,dpr);
+
+ const bg=ctx.createLinearGradient(0,0,0,H);
+ bg.addColorStop(0,'#1c1408');bg.addColorStop(0.28,'#0d0d0d');bg.addColorStop(1,'#090909');
+ ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+
+ ctx.strokeStyle='#3d2b10';ctx.lineWidth=2;
+ roundRect(ctx,10,10,W-20,H-20,20);ctx.stroke();
+
+ const logoGrad=ctx.createLinearGradient(pad,pad,pad+48,pad+48);
+ logoGrad.addColorStop(0,'#ff303a');logoGrad.addColorStop(1,'#8b0008');
+ ctx.fillStyle=logoGrad;roundRect(ctx,pad,pad,48,48,13);ctx.fill();
+ ctx.fillStyle='#fff';
+ ctx.textAlign='center';ctx.textBaseline='middle';
+ ctx.font='900 15px Inter,Segoe UI,Arial,sans-serif';
+ ctx.fillText('PLC',pad+24,pad+25);
+
+ ctx.textAlign='left';ctx.textBaseline='alphabetic';
+ ctx.fillStyle='#f5b841';ctx.font='800 10px Inter,Segoe UI,Arial,sans-serif';
+ ctx.fillText('SORTEIO PREMIADO',pad+62,pad+17);
+ ctx.fillStyle='#f5f5f5';ctx.font='900 24px Inter,Segoe UI,Arial,sans-serif';
+ ctx.fillText('ANOTA A ',pad+62,pad+43);
+ const w1=ctx.measureText('ANOTA A ').width;
+ ctx.fillStyle='#ff303a';ctx.fillText('PLACA',pad+62+w1,pad+43);
+
+ const now=new Date();
+ const dateStr=now.toLocaleDateString('pt-BR')+' • '+now.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+ ctx.textAlign='right';ctx.fillStyle='#9b9b9b';ctx.font='700 11px Inter,Segoe UI,Arial,sans-serif';
+ ctx.fillText(dateStr,W-pad,pad+28);
+
+ const cardY=headerH;
+ ctx.fillStyle='#131313';ctx.strokeStyle='#3a2b10';ctx.lineWidth=1;
+ roundRect(ctx,pad,cardY,boxW,cardH,12);ctx.fill();ctx.stroke();
+
+ ctx.textAlign='left';ctx.textBaseline='alphabetic';
+ ctx.fillStyle='#f5b841';ctx.font='800 11px Inter,Segoe UI,Arial,sans-serif';
+ ctx.fillText('GANHADOR',pad+18,cardY+24);
+ ctx.fillStyle='#fff';ctx.font='900 26px Inter,Segoe UI,Arial,sans-serif';
+ ctx.fillText(sorteioData.winnerName,pad+18,cardY+58);
+ if(sorteioData.winnerId){
+  ctx.fillStyle='#b0b0b0';ctx.font='800 12px Inter,Segoe UI,Arial,sans-serif';
+  ctx.fillText('ID: '+sorteioData.winnerId,pad+18,cardY+80);
+ }
+ ctx.fillStyle='#55e5a0';ctx.font='800 11px Inter,Segoe UI,Arial,sans-serif';
+ ctx.fillText('PRÊMIO',pad+18,cardY+106);
+ ctx.fillStyle='#fff';ctx.font='900 20px Inter,Segoe UI,Arial,sans-serif';
+ ctx.fillText(sorteioData.prize,pad+18,cardY+132);
+
+ let curY=cardY+cardH+18;
+ if(sorteioData.prizeNote){
+  ctx.fillStyle='#b6b8c4';ctx.font='500 13px Inter,Segoe UI,Arial,sans-serif';
+  const maxW=boxW-36;
+  const words=sorteioData.prizeNote.split(' ');
+  let line='';let lineY=curY+18;
+  words.forEach(w=>{
+   const test=line?line+' '+w:w;
+   if(ctx.measureText(test).width>maxW){ctx.fillText(line,pad+18,lineY);line=w;lineY+=18;}
+   else line=test;
+  });
+  if(line)ctx.fillText(line,pad+18,lineY);
+  curY+=noteH;
+ }
+
+ if(sorteioData.prizeImage){
+  const img=await loadImage(sorteioData.prizeImage);
+  if(img){
+   const maxW=boxW-36,maxH=360;
+   let iw=img.width,ih=img.height;
+   const scale=Math.min(maxW/iw,maxH/ih,1);
+   iw=Math.round(iw*scale);ih=Math.round(ih*scale);
+   const ix=pad+(boxW-iw)/2;
+   ctx.fillStyle='#131313';
+   roundRect(ctx,pad,curY,boxW,ih+24,12);ctx.fill();
+   ctx.strokeStyle='#2a2a2a';ctx.stroke();
+   ctx.drawImage(img,ix,curY+12,iw,ih);
+  }
+ }
+
+ ctx.fillStyle='#666';ctx.font='700 10px Inter,Segoe UI,Arial,sans-serif';
+ ctx.textAlign='center';ctx.textBaseline='alphabetic';
+ ctx.fillText('ANOTA A PLACA • ORGANIZAÇÃO E COMPROMETIMENTO',W/2,H-20);
+
+ canvas.toBlob(async blob=>{
+  if(!blob)return;
+  let copied=false;
+  try{
+   if(navigator.clipboard&&window.ClipboardItem){
+    await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
+    copied=true;
+   }
+  }catch(e){}
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;a.download=`sorteio-${now.toISOString().slice(0,10)}.png`;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+  showToast(copied?'✅ Print copiado! Dê Ctrl+V direto no Discord (e imagem baixada).':'✅ Print baixado! Arraste a imagem para o Discord.');
+ },'image/png');
+});
+
 $('printNowDc').addEventListener('click',async()=>{
  const q=($('searchNow').value||'').trim().toLowerCase();
  const list=q?helpingNow.filter(p=>p.name.toLowerCase().includes(q)||String(p.gameId||'').toLowerCase().includes(q)):helpingNow;
  if(!list.length){alert('Não há jogadores em Ajudando Agora para gerar print.');return;}
  const cols=list.length>12?2:1;
  const rowsCount=Math.ceil(list.length/cols);
- const pad=34, headerH=145, rowH=54, gap=12, colW=cols===2?440:680;
- const W=pad*2 + colW*cols + (cols===2?16:0);
- const H=headerH + rowsCount*(rowH+gap) + 52;
+ const pad=34,headerH=145,rowH=54,gap=12,colW=cols===2?440:680;
+ const W=pad*2+colW*cols+(cols===2?16:0);
+ const H=headerH+rowsCount*(rowH+gap)+52;
  const dpr=2;
  const canvas=document.createElement('canvas');
  canvas.width=W*dpr;canvas.height=H*dpr;
@@ -1305,7 +1676,7 @@ $('printNowDc').addEventListener('click',async()=>{
  ctx.textAlign='right';ctx.fillStyle='#9b9b9b';ctx.font='700 11px Inter,Segoe UI,Arial,sans-serif';
  ctx.fillText(dateStr,W-pad,pad+28);
 
- const boxY=pad+64, boxH=36;
+ const boxY=pad+64,boxH=36;
  const badges=[
   {txt:`AJUDANDO AGORA: ${list.length}`,bg:'#103323',bd:'#1f5c40',fg:'#55e5a0'}
  ];
@@ -1322,8 +1693,8 @@ $('printNowDc').addEventListener('click',async()=>{
  list.forEach((p,idx)=>{
   const c=cols===2?Math.floor(idx/rowsCount):0;
   const r=cols===2?(idx%rowsCount):idx;
-  const x=pad + c*(colW+16);
-  const y=headerH + r*(rowH+gap);
+  const x=pad+c*(colW+16);
+  const y=headerH+r*(rowH+gap);
 
   ctx.fillStyle='#131313';ctx.strokeStyle='#2a2a2a';ctx.lineWidth=1;
   roundRect(ctx,x,y,colW,rowH,12);ctx.fill();ctx.stroke();
@@ -1332,7 +1703,7 @@ $('printNowDc').addEventListener('click',async()=>{
   ctx.textAlign='left';ctx.textBaseline='middle';
   const maxNameW=colW-245;
   let dispName=`#${idx+1}  ${p.name}`;
-  while(ctx.measureText(dispName).width>maxNameW && dispName.length>5){dispName=dispName.slice(0,-1);}
+  while(ctx.measureText(dispName).width>maxNameW&&dispName.length>5){dispName=dispName.slice(0,-1);}
   if(dispName!==`#${idx+1}  ${p.name}`)dispName+='…';
   ctx.fillText(dispName,x+14,y+rowH/2);
 
@@ -1364,7 +1735,7 @@ $('printNowDc').addEventListener('click',async()=>{
   if(!blob)return;
   let copied=false;
   try{
-   if(navigator.clipboard && window.ClipboardItem){
+   if(navigator.clipboard&&window.ClipboardItem){
     await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
     copied=true;
    }
@@ -1387,9 +1758,9 @@ $('printDc').addEventListener('click',async()=>{
  if(!list.length){alert('Não há jogadores na lista atual para gerar print.');return;}
  const cols=list.length>12?2:1;
  const rowsCount=Math.ceil(list.length/cols);
- const pad=34, headerH=145, rowH=54, gap=12, colW=cols===2?440:680;
- const W=pad*2 + colW*cols + (cols===2?16:0);
- const H=headerH + rowsCount*(rowH+gap) + 52;
+ const pad=34,headerH=145,rowH=54,gap=12,colW=cols===2?440:680;
+ const W=pad*2+colW*cols+(cols===2?16:0);
+ const H=headerH+rowsCount*(rowH+gap)+52;
  const dpr=2;
  const canvas=document.createElement('canvas');
  canvas.width=W*dpr;canvas.height=H*dpr;
@@ -1424,7 +1795,7 @@ $('printDc').addEventListener('click',async()=>{
 
  const helpCount=list.filter(p=>p.status==='help').length;
  const noHelpCount=list.length-helpCount;
- const boxY=pad+64, boxH=36;
+ const boxY=pad+64,boxH=36;
  const badges=[
   {txt:`TOTAL: ${list.length}`,bg:'#1b1b1b',bd:'#333',fg:'#f5f5f5'},
   {txt:`AJUDANDO: ${helpCount}`,bg:'#103323',bd:'#1f5c40',fg:'#55e5a0'},
@@ -1443,8 +1814,8 @@ $('printDc').addEventListener('click',async()=>{
  list.forEach((p,idx)=>{
   const c=cols===2?Math.floor(idx/rowsCount):0;
   const r=cols===2?(idx%rowsCount):idx;
-  const x=pad + c*(colW+16);
-  const y=headerH + r*(rowH+gap);
+  const x=pad+c*(colW+16);
+  const y=headerH+r*(rowH+gap);
 
   ctx.fillStyle='#131313';ctx.strokeStyle='#2a2a2a';ctx.lineWidth=1;
   roundRect(ctx,x,y,colW,rowH,12);ctx.fill();ctx.stroke();
@@ -1453,7 +1824,7 @@ $('printDc').addEventListener('click',async()=>{
   ctx.textAlign='left';ctx.textBaseline='middle';
   const maxNameW=colW-220;
   let dispName=p.name;
-  while(ctx.measureText(dispName).width>maxNameW && dispName.length>3){dispName=dispName.slice(0,-1);}
+  while(ctx.measureText(dispName).width>maxNameW&&dispName.length>3){dispName=dispName.slice(0,-1);}
   if(dispName!==p.name)dispName+='…';
   ctx.fillText(dispName,x+14,y+rowH/2);
 
@@ -1486,7 +1857,7 @@ $('printDc').addEventListener('click',async()=>{
   if(!blob)return;
   let copied=false;
   try{
-   if(navigator.clipboard && window.ClipboardItem){
+   if(navigator.clipboard&&window.ClipboardItem){
     await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
     copied=true;
    }
@@ -1503,7 +1874,7 @@ $('printDc').addEventListener('click',async()=>{
 $('export').onclick=()=>{
  const NL=String.fromCharCode(10);
  let rows=[['Nome','ID','Participação','Observação'],...players.map(p=>[p.name,p.gameId||'',p.status==='help'?'Ajudando':'Não ajudando',p.note||''])];
- let csv='﻿'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join(NL);
+ let csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join(NL);
  let a=document.createElement('a');
  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
  a.download='anota-a-placa-jogadores.csv';
@@ -1513,7 +1884,7 @@ $('export').onclick=()=>{
 
 $('backup').onclick=()=>{
  let a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob([JSON.stringify({players,helpingNow},null,2)],{type:'application/json'}));
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({players,helpingNow,sorteioData},null,2)],{type:'application/json'}));
  a.download='backup-anota-a-placa.json';
  a.click();
  URL.revokeObjectURL(a.href);
@@ -1529,7 +1900,8 @@ $('restore').onchange=async e=>{
   if(!confirm('Restaurar este backup? A lista atual será substituída.'))return;
   players=list.filter(p=>p&&p.name).map(p=>({id:p.id||crypto.randomUUID(),gameId:String(p.gameId||''),name:String(p.name),status:p.status==='nohelp'?'nohelp':'help',note:String(p.note||'')}));
   if(Array.isArray(data.helpingNow)){helpingNow=normalizeNowList(data.helpingNow);await saveNow();}
-  render();renderNow();await save();
+  if(data.sorteioData){sorteioData=normalizeSorteio(data.sorteioData);await saveSorteio();}
+  render();renderNow();renderSorteio();populateSorteioForm();await save();
   alert('Backup restaurado!');
  }catch(err){alert('Não foi possível ler esse backup.')}
  e.target.value='';
@@ -1539,6 +1911,8 @@ $('restore').onchange=async e=>{
 $('authBtn').addEventListener('click',requestAuth);
 render();
 renderNow();
+renderSorteio();
+populateSorteioForm();
 updateAuthUI();
 initSync();
 </script>
